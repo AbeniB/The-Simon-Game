@@ -1,123 +1,185 @@
-const simon_btns = {
-    green: $('#green'),
-    red: $('#red'),
-    yellow: $('#yellow'),
-    blue: $('#blue'),
-
-    gr_snd: new Audio("./sounds/green.mp3"),
-    r_snd: new Audio("./sounds/red.mp3"),
-    ye_snd: new Audio("./sounds/yellow.mp3"),
-    bl_snd: new Audio("./sounds/blue.mp3"),
-    gov_snd: new Audio("./sounds/wrong.mp3")
-};
-
-simon_btns.green.text('1').css("color", "green");
-simon_btns.red.text('2').css("color", "red");
-simon_btns.yellow.text('3').css("color", "yellow");
-simon_btns.blue.text('4').css("color", "blue");
-
-
-function classAdder(event){
-    switch(event.target.id){
-        case"green":
-            simon_btns.green.addClass("pressed");
-            simon_btns.gr_snd.play();
-            setTimeout(()=>{
-                simon_btns.green.removeClass("pressed");
-            }, 200);
-            break;
-        case"red":
-            simon_btns.red.addClass("pressed");
-            simon_btns.r_snd.play();
-            setTimeout(()=>{
-                simon_btns.red.removeClass("pressed");
-            }, 200);
-            break;
-        case"yellow":
-            simon_btns.yellow.addClass("pressed");
-            simon_btns.ye_snd.play();
-            setTimeout(()=>{
-                simon_btns.yellow.removeClass("pressed");
-            }, 200);
-            break;
-        case"blue":
-            simon_btns.blue.addClass("pressed");
-            simon_btns.bl_snd.play();
-            setTimeout(()=>{
-                simon_btns.blue.removeClass("pressed");
-            }, 200);
-            break;
-    }
-}
-
-function classAdder2(num){
-    switch(num){
-        case 1:
-            simon_btns.green.animate({opacity: 0}, 200).animate({opacity: 1}, 100);
-            simon_btns.gr_snd.play();
-            break;
-        case 2:
-            simon_btns.red.animate({opacity: 0}, 200).animate({opacity: 1}, 100);
-            simon_btns.r_snd.play();
-            break;
-        case 3:
-            simon_btns.yellow.animate({opacity: 0}, 200).animate({opacity: 1}, 100);
-            simon_btns.ye_snd.play();
-            break;
-        case 4:
-            simon_btns.blue.animate({opacity: 0}, 200).animate({opacity: 1}, 100);
-            simon_btns.bl_snd.play();
-            break;
-    }
-}
-
-let randomNum = Math.floor(Math.random()*4) + 1;
-let pattern = [];
-pattern.push(randomNum);
-
-let i = 0;
-
-let start = ()=>{
-    if(pattern.length === 0){
-        let randomNum = Math.floor(Math.random()*4) + 1;
-        pattern.push(randomNum);
-        $('h1:first').text("Level 1");
-        classAdder2(randomNum);
-        $(document).off('keypress');
-    }else{
-        $('h1:first').text("Level 1");
-        classAdder2(randomNum);
-        $(document).off('keypress');
-    }
-}
-
-$(document).keypress(start);
-
-//Debugging Code => console.log(pattern[i] + " is the current Element in array: " + pattern); 
-$('.container').click((event)=>{
-    classAdder(event);
-
-    if(parseInt(event.target.textContent) === pattern[i]){
-        i++;
-        if(i >= pattern.length){
-            $('h1').text("Level " + (i+1));
-            i = 0;
-            setTimeout(()=>{
-                let randomNum = Math.floor(Math.random()*4) + 1;
-                pattern.push(randomNum);
-                classAdder2(randomNum);
-            }, 600);
-        }
-    }else{
-        pattern.splice(0);
-        $('h1').text("Game Over, Press Any Key to Restart");
-        $("body").addClass('game-over');
-        simon_btns.gov_snd.play();
-        setTimeout(()=>{
-            $("body").removeClass('game-over');
-        }, 100);
-        $(document).keypress(start);
+// Game state management
+const gameState = {
+    pattern: [],
+    userPattern: [],
+    level: 0,
+    isPlaying: false,
+    strictMode: false,
+    highScore: 0,
+    currentScore: 0,
+    canClick: false
+  };
+  
+  const sounds = {
+    green: new Audio("./sounds/green.mp3"),
+    red: new Audio("./sounds/red.mp3"),
+    yellow: new Audio("./sounds/yellow.mp3"),
+    blue: new Audio("./sounds/blue.mp3"),
+    wrong: new Audio("./sounds/wrong.mp3")
+  };
+  
+  const elements = {
+    levelTitle: $("#level-title"),
+    highScore: $("#high-score"),
+    currentScore: $("#current-score"),
+    strictBtn: $("#strict-btn"),
+    restartBtn: $("#restart-btn")
+  };
+  
+  function initGame() {
+    gameState.pattern = [];
+    gameState.userPattern = [];
+    gameState.level = 0;
+    gameState.isPlaying = false;
+    gameState.canClick = false;
+    gameState.currentScore = 0;
+    updateScores();
+    elements.levelTitle.text("Press Any Key to Start");
+  }
+  
+  function startGame() {
+    if (gameState.isPlaying) return;
+    
+    gameState.pattern = [];
+    gameState.userPattern = [];
+    gameState.level = 1;
+    gameState.isPlaying = true;
+    gameState.currentScore = 0;
+    updateScores();
+    
+    addSequence();
+    playSequence();
+  }
+  
+  function addSequence() {
+    const randomNum = Math.floor(Math.random() * 4) + 1;
+    gameState.pattern.push(randomNum);
+  }
+  
+  function playSequence() {
+    gameState.canClick = false;
+    elements.levelTitle.text(`Level ${gameState.level}`);
+    
+    let i = 0;
+    const interval = setInterval(() => {
+      const color = getColorFromNumber(gameState.pattern[i]);
+      animateButton(color, false);
+      
+      i++;
+      if (i >= gameState.pattern.length) {
+        clearInterval(interval);
+        setTimeout(() => {
+          gameState.userPattern = [];
+          gameState.canClick = true;
+        }, 500);
+      }
+    }, 800);
+  }
+  
+  $('.btn').click(function() {
+    if (!gameState.canClick || !gameState.isPlaying) return;
+    
+    const color = $(this).attr('id');
+    const number = parseInt($(this).data('key'));
+    
+    animateButton(color, true);
+    gameState.userPattern.push(number);
+    
+    checkUserInput();
+  });
+  
+  function checkUserInput() {
+    const currentIndex = gameState.userPattern.length - 1;
+    
+    if (gameState.userPattern[currentIndex] !== gameState.pattern[currentIndex]) {
+      gameOver();
+      return;
     }
     
- //Debugging Code => console.log(pattern[i] + " is the next Element in array: " + pattern);
-});
+    // Correct input - check if sequence complete
+    if (gameState.userPattern.length === gameState.pattern.length) {
+      gameState.level++;
+      gameState.currentScore += 10 * gameState.level;
+      updateScores();
+      
+      gameState.canClick = false;
+      setTimeout(() => {
+        addSequence();
+        playSequence();
+      }, 1000);
+    }
+  }
+  
+  function gameOver() {
+    sounds.wrong.play();
+    $("body").addClass('game-over');
+    gameState.canClick = false;
+    gameState.isPlaying = false;
+    
+    setTimeout(() => {
+      $("body").removeClass('game-over');
+    }, 300);
+    
+    if (gameState.strictMode) {
+      elements.levelTitle.text("Game Over! Press Any Key to Restart");
+      gameState.currentScore = 0;
+    } else {
+      elements.levelTitle.text("Wrong! Try Again");
+      setTimeout(() => {
+        gameState.userPattern = [];
+        gameState.canClick = true;
+        playSequence();
+      }, 1500);
+    }
+    
+    updateScores();
+  }
+  
+  function updateScores() {
+    elements.currentScore.text(gameState.currentScore);
+    
+    if (gameState.currentScore > gameState.highScore) {
+      gameState.highScore = gameState.currentScore;
+      elements.highScore.text(gameState.highScore);
+    }
+  }
+  
+  // Toggle strict mode
+  elements.strictBtn.click(function() {
+    gameState.strictMode = !gameState.strictMode;
+    $(this).toggleClass('strict-on');
+    $(this).text(`Strict Mode: ${gameState.strictMode ? 'ON' : 'OFF'}`);
+  });
+  
+  // Restart game
+  elements.restartBtn.click(initGame);
+  
+  $(document).keypress(startGame);
+  
+  function getColorFromNumber(num) {
+    switch(num) {
+      case 1: return 'green';
+      case 2: return 'red';
+      case 3: return 'yellow';
+      case 4: return 'blue';
+      default: return '';
+    }
+  }
+  
+  function animateButton(color, isUserClick) {
+    const button = $(`#${color}`);
+    sounds[color].currentTime = 0;
+    sounds[color].play();
+    
+    if (isUserClick) {
+      button.addClass('pressed');
+      setTimeout(() => {
+        button.removeClass('pressed');
+      }, 200);
+    } else {
+      button.animate({opacity: 0.3}, 200).animate({opacity: 1}, 200);
+    }
+  }
+  
+  // Initialize game on load
+  $(document).ready(initGame);
