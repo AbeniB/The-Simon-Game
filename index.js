@@ -1,245 +1,143 @@
-// Game state management
-const gameState = {
-  pattern: [],
-  userPattern: [],
-  level: 0,
-  isPlaying: false,
-  strictMode: false,
-  highScore: 0,
-  currentScore: 0,
-  canClick: false
-};
-
-const soundPaths = {
-  green: "./sounds/green.mp3",
-  red: "./sounds/red.mp3",
-  yellow: "./sounds/yellow.mp3",
-  blue: "./sounds/blue.mp3",
-  wrong: "./sounds/wrong.mp3"
-};
-
-const sounds = {};
-
-function createSound(key) {
-  try {
-    const audio = new Audio(soundPaths[key]);
+(() => {
+  const colors = ["green", "red", "yellow", "blue"];
+  const title = document.querySelector("#level-title");
+  const highScoreDisplay = document.querySelector("#high-score");
+  const scoreDisplay = document.querySelector("#current-score");
+  const strictButton = document.querySelector("#strict-btn");
+  const sounds = Object.fromEntries([...colors, "wrong"].map((name) => {
+    const audio = new Audio(`./sounds/${name}.mp3`);
     audio.preload = "auto";
-    return audio;
-  } catch (error) {
-    console.warn(`Could not create ${key} sound:`, error);
-    return null;
-  }
-}
+    return [name, audio];
+  }));
 
-function initSounds() {
-  Object.keys(soundPaths).forEach((key) => {
-    sounds[key] = createSound(key);
+  let pattern = [];
+  let userStep = 0;
+  let level = 0;
+  let score = 0;
+  let active = false;
+  let acceptingInput = false;
+  let strict = false;
+  let sequenceTimer;
+  let highScore = Number(localStorage.getItem("simonHighScore")) || 0;
+  highScoreDisplay.textContent = highScore;
+
+  function sound(name) {
+    const audio = sounds[name];
+    if (!audio) return;
+    audio.currentTime = 0;
+    audio.play().catch(() => {});
+  }
+
+  function flash(color, userAction = false) {
+    const button = document.getElementById(color);
+    if (!button) return;
+    sound(color);
+    button.classList.add("pressed");
+    if (userAction) button.style.opacity = "0.55";
+    window.setTimeout(() => {
+      button.classList.remove("pressed");
+      button.style.opacity = "";
+    }, 220);
+  }
+
+  function reset() {
+    window.clearTimeout(sequenceTimer);
+    pattern = [];
+    userStep = 0;
+    level = 0;
+    score = 0;
+    active = false;
+    acceptingInput = false;
+    scoreDisplay.textContent = "0";
+    title.textContent = "Press Any Key to Start";
+  }
+
+  function begin() {
+    if (active) return;
+    window.clearTimeout(sequenceTimer);
+    pattern = [];
+    level = 0;
+    score = 0;
+    active = true;
+    nextRound();
+  }
+
+  function nextRound() {
+    level += 1;
+    userStep = 0;
+    pattern.push(Math.floor(Math.random() * colors.length));
+    title.textContent = `Level ${level}`;
+    acceptingInput = false;
+    let index = 0;
+    const showNext = () => {
+      if (index >= pattern.length) {
+        acceptingInput = true;
+        return;
+      }
+      flash(colors[pattern[index++]]);
+      sequenceTimer = window.setTimeout(showNext, 750);
+    };
+    sequenceTimer = window.setTimeout(showNext, 350);
+  }
+
+  function gameOver() {
+    acceptingInput = false;
+    document.body.classList.add("game-over");
+    sound("wrong");
+    window.setTimeout(() => document.body.classList.remove("game-over"), 250);
+    if (strict) {
+      active = false;
+      title.textContent = "Game Over! Press Any Key to Restart";
+      score = 0;
+      scoreDisplay.textContent = "0";
+    } else {
+      title.textContent = "Wrong! Watch the sequence again";
+      userStep = 0;
+      sequenceTimer = window.setTimeout(() => {
+        title.textContent = `Level ${level}`;
+        let index = 0;
+        const showNext = () => {
+          if (index >= pattern.length) {
+            acceptingInput = true;
+            return;
+          }
+          flash(colors[pattern[index++]]);
+          sequenceTimer = window.setTimeout(showNext, 750);
+        };
+        showNext();
+      }, 900);
+    }
+  }
+
+  document.querySelectorAll(".btn").forEach((button) => {
+    button.addEventListener("click", () => {
+      if (!active) { begin(); return; }
+      if (!acceptingInput) return;
+      const choice = colors.indexOf(button.id);
+      flash(button.id, true);
+      if (choice !== pattern[userStep]) { gameOver(); return; }
+      userStep += 1;
+      if (userStep === pattern.length) {
+        acceptingInput = false;
+        score += level * 10;
+        scoreDisplay.textContent = score;
+        if (score > highScore) {
+          highScore = score;
+          highScoreDisplay.textContent = highScore;
+          localStorage.setItem("simonHighScore", String(highScore));
+        }
+        sequenceTimer = window.setTimeout(nextRound, 900);
+      }
+    });
   });
-}
 
-const elements = {
-  levelTitle: $("#level-title"),
-  highScore: $("#high-score"),
-  currentScore: $("#current-score"),
-  strictBtn: $("#strict-btn"),
-  restartBtn: $("#restart-btn")
-};
-
-function initGame() {
-  gameState.pattern = [];
-  gameState.userPattern = [];
-  gameState.level = 0;
-  gameState.isPlaying = false;
-  gameState.canClick = false;
-  gameState.currentScore = 0;
-  updateScores();
-  elements.levelTitle.text("Press Any Key to Start");
-}
-
-function startGame() {
-  if (gameState.isPlaying) return;
-
-  gameState.pattern = [];
-  gameState.userPattern = [];
-  gameState.level = 1;
-  gameState.isPlaying = true;
-  gameState.currentScore = 0;
-  updateScores();
-
-  addSequence();
-  playSequence();
-}
-
-function addSequence() {
-  const randomNum = Math.floor(Math.random() * 4) + 1;
-  gameState.pattern.push(randomNum);
-}
-
-function playSequence() {
-  gameState.canClick = false;
-  elements.levelTitle.text(`Level ${gameState.level}`);
-
-  let i = 0;
-  const interval = setInterval(() => {
-    const color = getColorFromNumber(gameState.pattern[i]);
-    animateButton(color, false);
-
-    i++;
-    if (i >= gameState.pattern.length) {
-      clearInterval(interval);
-      setTimeout(() => {
-        gameState.userPattern = [];
-        gameState.canClick = true;
-      }, 500);
-    }
-  }, 800);
-}
-
-$(".btn").on("click", function () {
-  if (!gameState.canClick || !gameState.isPlaying) return;
-
-  const color = $(this).attr("id");
-  const number = parseInt($(this).data("key"), 10);
-
-  animateButton(color, true);
-  gameState.userPattern.push(number);
-
-  checkUserInput();
-});
-
-function checkUserInput() {
-  const currentIndex = gameState.userPattern.length - 1;
-
-  if (gameState.userPattern[currentIndex] !== gameState.pattern[currentIndex]) {
-    gameOver();
-    return;
-  }
-
-  if (gameState.userPattern.length === gameState.pattern.length) {
-    gameState.level += 1;
-    gameState.currentScore += 10 * gameState.level;
-    updateScores();
-
-    gameState.canClick = false;
-    setTimeout(() => {
-      addSequence();
-      playSequence();
-    }, 1000);
-  }
-}
-
-function gameOver() {
-  playSound("wrong");
-  $("body").addClass("game-over");
-  gameState.canClick = false;
-  gameState.isPlaying = false;
-
-  setTimeout(() => {
-    $("body").removeClass("game-over");
-  }, 300);
-
-  if (gameState.strictMode) {
-    elements.levelTitle.text("Game Over! Press Any Key to Restart");
-    gameState.currentScore = 0;
-  } else {
-    elements.levelTitle.text("Wrong! Try Again");
-    setTimeout(() => {
-      gameState.userPattern = [];
-      gameState.canClick = true;
-      playSequence();
-    }, 1500);
-  }
-
-  updateScores();
-}
-
-function updateScores() {
-  elements.currentScore.text(gameState.currentScore);
-
-  if (gameState.currentScore > gameState.highScore) {
-    gameState.highScore = gameState.currentScore;
-    elements.highScore.text(gameState.highScore);
-  }
-}
-
-// Toggle strict mode
-$("#strict-btn").on("click", function () {
-  gameState.strictMode = !gameState.strictMode;
-  $(this).toggleClass("strict-on");
-  $(this).text(`Strict Mode: ${gameState.strictMode ? "ON" : "OFF"}`);
-});
-
-// Restart game
-$("#restart-btn").on("click", function () {
-  initGame();
-});
-
-function startKeyHandler(event) {
-  const key = event.key;
-  const isPrintableKey = /^[a-z0-9]$/i.test(key) || key === " " || key === "Enter";
-
-  if (!isPrintableKey && !(key === "ArrowUp" || key === "ArrowDown" || key === "ArrowLeft" || key === "ArrowRight")) {
-    return;
-  }
-
-  if (event.target && ["BUTTON", "DIV"].includes(event.target.tagName)) {
-    return;
-  }
-
-  event.preventDefault();
-  startGame();
-}
-
-$(document).on("keydown", startKeyHandler);
-
-function getColorFromNumber(num) {
-  switch (num) {
-    case 1:
-      return "green";
-    case 2:
-      return "red";
-    case 3:
-      return "yellow";
-    case 4:
-      return "blue";
-    default:
-      return "";
-  }
-}
-
-function playSound(color) {
-  const sound = sounds[color];
-  if (!sound) return;
-
-  try {
-    sound.currentTime = 0;
-    const playPromise = sound.play();
-    if (playPromise && typeof playPromise.catch === "function") {
-      playPromise.catch(() => {});
-    }
-  } catch (error) {
-    console.warn(`Could not play ${color} sound:`, error);
-  }
-}
-
-function animateButton(color, isUserClick) {
-  const button = $(`#${color}`);
-  if (!button.length) return;
-
-  playSound(color);
-
-  if (isUserClick) {
-    button.addClass("pressed");
-    setTimeout(() => {
-      button.removeClass("pressed");
-    }, 200);
-  } else {
-    button.animate({ opacity: 0.3 }, 200).animate({ opacity: 1 }, 200);
-  }
-}
-
-// Initialize game on load
-$(document).ready(function () {
-  initSounds();
-  initGame();
-});
+  strictButton.addEventListener("click", () => {
+    strict = !strict;
+    strictButton.classList.toggle("strict-on", strict);
+    strictButton.textContent = `Strict Mode: ${strict ? "ON" : "OFF"}`;
+  });
+  document.querySelector("#restart-btn").addEventListener("click", reset);
+  document.addEventListener("keydown", (event) => {
+    if (!active && !["BUTTON", "DIV"].includes(event.target.tagName)) begin();
+  });
+})();
